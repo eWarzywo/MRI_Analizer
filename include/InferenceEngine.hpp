@@ -3,15 +3,29 @@
 #include "Volume3D.hpp"
 #include <onnxruntime_cxx_api.h>
 #include <string>
+#include <array>
 #include <atomic>
 #include <thread>
 #include <functional>
 
 struct SegmentationStats {
-    size_t tumorVoxelCount = 0;
-    double volumeCm3 = 0.0;
+    size_t etVoxelCount = 0;
+    size_t tcVoxelCount = 0;
+    size_t wtVoxelCount = 0;
+
+    double etVolumeCm3 = 0.0;
+    double tcVolumeCm3 = 0.0;
+    double wtVolumeCm3 = 0.0;
+
     double totalInferenceMs = 0.0;
     double avgSliceMs = 0.0;
+};
+
+struct DiceScores3D {
+    double et = 0.0;
+    double tc = 0.0;
+    double wt = 0.0;
+    double mean = 0.0;
 };
 
 class InferenceEngine {
@@ -19,11 +33,10 @@ public:
     explicit InferenceEngine(const std::string& modelPath, int numThreads = 4);
     ~InferenceEngine();
 
-    [[nodiscard]] cv::Mat predictSlice(const cv::Mat& floatSlice, float threshold = 0.5f) const;
-
-    void runVolumeAsync(
-        const Volume3D& inputVolume,
-        Volume3D& outputMask,
+    // Uruchamia multimodalną inferencję 2.5D (T1, T1ce, T2, FLAIR -> ET, TC, WT)
+    void runMultimodal25DAsync(
+        const std::array<Volume3D, 4>& modalities,
+        std::array<Volume3D, 3>& outputMasks, // [0]=ET, [1]=TC, [2]=WT
         float threshold = 0.5f,
         std::function<void(const SegmentationStats&)> onComplete = nullptr
     );
@@ -32,7 +45,10 @@ public:
     [[nodiscard]] float progress() const noexcept { return progress_.load(); }
     [[nodiscard]] SegmentationStats lastStats() const noexcept { return stats_; }
 
-    [[nodiscard]] static double computeDice3D(const Volume3D& pred, const Volume3D& gt);
+    [[nodiscard]] static DiceScores3D computeDice3D(
+        const std::array<Volume3D, 3>& predMasks,
+        const Volume3D& gtLabels // 1=WT, 2=TC, 3=ET
+    );
 
 private:
     Ort::Env env_;
